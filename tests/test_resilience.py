@@ -166,6 +166,21 @@ def main():
     assert [p.name for p in drive_root.iterdir()] == ["one_page.tif"] and upload.files_total == 1
     print("ok: single page is a bare TIFF, not a ZIP")
 
+    job = manager.create("my doc.pdf", 72, "color", "lzw", False, by_page=True)
+    make_pdf(job.pdf_path, 3)
+    manager._renderer = always_raise_on_page_2
+    manager._run(job)
+    manager._renderer = render_page
+    assert job.stage == "done" and job.zip_name == "", job.snapshot()
+    assert sorted(job.ready) == ["FAILED_PAGES.txt", "my_doc_page_001.tif", "my_doc_page_002.tif"]
+    for page in job.ready_pages():
+        assert (job.dir / "tif" / page["name"]).stat().st_size == page["size"]
+    assert job.id not in [j["id"] for j in manager.list_jobs()]
+    again = JobManager()
+    again.restore()
+    assert again.get(job.id).ready == job.ready
+    print("ok: by-page job keeps every TIFF fetchable, also after a restart")
+
     running = manager.create("long.pdf", 72, "color", "lzw", False)
     running.created_at -= 10 * 86400
     running.update(stage="rendering")

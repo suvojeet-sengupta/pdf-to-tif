@@ -91,6 +91,9 @@ class Job:
     pdf_path: Path
 
     auto_delete: bool = False
+    # No archive: each finished TIFF can be fetched by name while the rest render.
+    by_page: bool = False
+    ready: dict[str, int] = field(default_factory=dict, repr=False)  # name -> bytes
     stage: str = "queued"
     total_pages: int = 0
     done_pages: int = 0
@@ -136,6 +139,14 @@ class Job:
             self.bytes_written += written
             self._version += 1
             return self.done_pages, self.bytes_written
+
+    def add_ready(self, name: str, size: int) -> None:
+        with self._lock:
+            self.ready[name] = size
+
+    def ready_pages(self) -> list[dict]:
+        with self._lock:
+            return [{"name": name, "size": size} for name, size in self.ready.items()]
 
     @property
     def version(self) -> int:
@@ -282,6 +293,7 @@ class JobManager:
         zip_compress: bool,
         auto_delete: bool = False,
         token: str = "",
+        by_page: bool = False,
     ) -> Job:
         job_id = uuid.uuid4().hex[:16]
         job_dir = config.JOBS_DIR / job_id
@@ -295,6 +307,7 @@ class JobManager:
             zip_compress=zip_compress,
             auto_delete=auto_delete,
             token=token,
+            by_page=by_page,
             dir=job_dir,
             pdf_path=job_dir / "source.pdf",
         )
@@ -340,6 +353,15 @@ class JobManager:
             job.update(total_pages=page_count, page_sizes=sizes, stage="rendering")
             job.note(f"{page_count} page(s) detected - rendering at {job.dpi} DPI")
             self._note_scaled_pages(job)
+
+            if job.by_page:
+                self._render_pages(job)
+                if job.cancel_requested:
+                    raise JobCancelled()
+                job.update(stage="done", finished_at=time.time())
+                self._write_meta(job)
+                job.pdf_path.unlink(missing_ok=True)
+                return
 
             zip_path = self._render_and_pack(job)
             if job.cancel_requested:
@@ -489,6 +511,32 @@ class JobManager:
         job.update(stage="packaging")
         shutil.rmtree(out_dir, ignore_errors=True)
         return zip_path
+
+    def _render_pages(self, job: Job) -> None:
+        """Render every page and leave it in place, ready to be fetched."""
+        out_dir = job.dir / "tif"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        spec = RenderSpec(
+            pdf_path=str(job.pdf_path),
+            out_dir=str(out_dir),
+            prefix=_safe_stem(job.original_name),
+            dpi=job.dpi,
+            color_mode=job.color_mode,
+            compression=job.compression,
+            pad=max(3, len(str(job.total_pages))),
+            max_pixels=config.MAX_PAGE_PIXELS,
+        )
+        work = [(spec, index, job.original_name) for index in range(job.total_pages)]
+        for page_file, written in self._render_stream(job, work):
+            job.add_ready(page_file.name, written)
+            done, _ = job.bump_page(written)
+            if done % config.DISK_CHECK_EVERY == 0:
+                self._check_disk(job)
+        self._require_pages(job)
+        if job.failed_pages:
+            report = out_dir / "FAILED_PAGES.txt"
+            report.write_text("\n".join(job.failed_pages) + "\n")
+            job.add_ready(report.name, report.stat().st_size)
 
     @staticmethod
     def _require_pages(job: Job) -> None:
@@ -655,6 +703,7 @@ class JobManager:
         "auto_delete", "stage", "total_pages", "done_pages", "bytes_written",
         "zip_name", "zip_size", "created_at", "started_at", "finished_at",
         "downloads", "failed_pages", "scaled_pages", "scaled_dpi", "token", "resumes",
+        "by_page", "ready",
     )
 
     def _write_meta(self, job: Job) -> None:
@@ -698,12 +747,13 @@ class JobManager:
             job.created_at = data.get("created_at", job.created_at)
             job.token = data.get("token", "")
             job.resumes = data.get("resumes", 0)
+            job.by_page = data.get("by_page", False)
 
-            if stage == "done" and (path / data.get("zip_name", "")).is_file():
+            if stage == "done" and (job.by_page or (path / data.get("zip_name", "")).is_file()):
                 for name in (
                     "stage", "total_pages", "done_pages", "bytes_written", "zip_name",
                     "zip_size", "started_at", "finished_at", "downloads",
-                    "failed_pages", "scaled_pages", "scaled_dpi",
+                    "failed_pages", "scaled_pages", "scaled_dpi", "ready",
                 ):
                     if name in data:
                         setattr(job, name, data[name])
@@ -738,7 +788,8 @@ class JobManager:
     # -- listing / removal -------------------------------------------------
     def list_jobs(self) -> list[dict]:
         with self._lock:
-            jobs = list(self._jobs.values())
+            # A finished by-page job has no archive for the library to offer.
+            jobs = [j for j in self._jobs.values() if not (j.by_page and j.stage == "done")]
         jobs.sort(key=lambda j: j.created_at, reverse=True)
         return [job.snapshot() for job in jobs[: config.LIBRARY_LIMIT]]
 

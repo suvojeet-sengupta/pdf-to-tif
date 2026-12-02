@@ -218,7 +218,7 @@ the server's confirmed byte offset instead of starting over.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `POST` | `/api/uploads` | JSON body: `{filename, size, dpi, color_mode, compression, zip_compress, auto_delete}` → `{upload_id, chunk_size, received}` |
+| `POST` | `/api/uploads` | JSON body: `{filename, size, dpi, color_mode, compression, zip_compress, auto_delete, by_page}` → `{upload_id, chunk_size, received}` |
 | `GET` | `/api/uploads/{id}` | Current byte offset — the client resumes from here |
 | `PATCH` | `/api/uploads/{id}` | Send one chunk as `application/octet-stream`, header `X-Offset: <n>` → `{received}` |
 | `POST` | `/api/uploads/{id}/finish` | Promote a complete upload to a conversion job → `{job_id}` |
@@ -233,6 +233,8 @@ the server's confirmed byte offset instead of starting over.
 | `GET` | `/api/events/{job_id}` | SSE stream of progress snapshots |
 | `GET` | `/api/status/{job_id}` | One-shot progress snapshot (polling fallback) |
 | `POST` | `/api/cancel/{job_id}` | Cancel a running job |
+| `GET` | `/api/jobs/{job_id}/pages` | With `by_page`: the TIFFs finished so far → `{pages: [{name, size}]}`; no ZIP is built |
+| `GET` | `/api/jobs/{job_id}/pages/{name}` | One of those TIFFs, while the rest still render |
 | `GET` | `/api/download/{job_id}` | Download the finished ZIP, or the TIFF itself for a single page |
 
 ### Other

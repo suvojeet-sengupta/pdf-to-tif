@@ -215,6 +215,7 @@ class UploadInit(BaseModel):
     compression: str = "lzw"
     zip_compress: bool = False
     auto_delete: bool = False
+    by_page: bool = False
 
 
 @app.post("/api/uploads", dependencies=[Guarded])
@@ -233,6 +234,7 @@ async def upload_begin(body: UploadInit) -> dict:
         "compression": compression,
         "zip_compress": body.zip_compress,
         "auto_delete": body.auto_delete,
+        "by_page": body.by_page,
     }
     try:
         upload = uploads.store.begin(body.filename.strip(), body.size, options)
@@ -304,6 +306,7 @@ async def upload_finish(upload_id: str) -> JSONResponse:
         zip_compress=upload.options["zip_compress"],
         auto_delete=upload.options["auto_delete"],
         token=upload_id,
+        by_page=upload.options.get("by_page", False),
     )
     try:
         # Same filesystem, so this is a rename rather than a second copy.
@@ -461,6 +464,32 @@ async def download(job_id: str) -> FileResponse:
         filename=job.zip_name,
         headers={"Cache-Control": "no-store"},
         background=cleanup,
+    )
+
+
+@app.get("/api/jobs/{job_id}/pages", dependencies=[Guarded])
+async def ready_pages(job_id: str) -> dict:
+    """The TIFFs of a by-page job that can be fetched so far."""
+    job = manager.get(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Unknown or expired job.")
+    return {"pages": job.ready_pages()}
+
+
+@app.get("/api/jobs/{job_id}/pages/{name}", dependencies=[Guarded])
+async def page_file(job_id: str, name: str) -> FileResponse:
+    job = manager.get(job_id)
+    # Only names the renderer registered, so the path cannot leave the job.
+    if job is None or name not in job.ready:
+        raise HTTPException(status_code=404, detail="Unknown or expired page.")
+    path = job.dir / "tif" / name
+    if not path.is_file():
+        raise HTTPException(status_code=410, detail="The page has already expired.")
+    return FileResponse(
+        path,
+        media_type="image/tiff" if path.suffix == ".tif" else "text/plain",
+        filename=name,
+        headers={"Cache-Control": "no-store"},
     )
 
 
