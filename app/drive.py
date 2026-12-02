@@ -226,15 +226,25 @@ class DriveUploader:
                 raise DriveError(f"The archive for '{job.original_name}' has expired.")
             archives.append((job, zip_path))
 
-        with_zip = [(job, path, zipfile.ZipFile(path)) for job, path in archives]
+        # A one-page job is a bare TIFF, with no ZIP to open.
+        with_zip = [
+            (job, path, None if path.suffix == ".tif" else zipfile.ZipFile(path))
+            for job, path in archives
+        ]
         try:
-            needed = sum(info.file_size for _, _, zf in with_zip for info in zf.infolist())
+            needed = sum(
+                sum(info.file_size for info in zf.infolist()) if zf else path.stat().st_size
+                for _, path, zf in with_zip
+            )
             free = shutil.disk_usage(config.DATA_DIR).free - config.MIN_FREE_DISK_MB * 1024 * 1024
             if needed > free:
                 raise DriveError(
                     f"Not enough disk space to unpack ({_human(needed)} needed, {_human(max(free, 0))} free)."
                 )
-            files = sum(1 for _, _, zf in with_zip for info in zf.infolist() if not info.is_dir())
+            files = sum(
+                sum(1 for info in zf.infolist() if not info.is_dir()) if zf else 1
+                for _, _, zf in with_zip
+            )
             upload.update(bytes_total=needed, files_total=files)
 
             single = len(with_zip) == 1
@@ -249,10 +259,14 @@ class DriveUploader:
                     sub = _unique(_folder_name(Path(job.zip_name).stem), used)
                     dest = root / sub
                 dest.mkdir(parents=True, exist_ok=True)
-                zf.extractall(dest)
+                if zf:
+                    zf.extractall(dest)
+                else:
+                    shutil.copy2(path, dest / path.name)
         finally:
             for _, _, zf in with_zip:
-                zf.close()
+                if zf:
+                    zf.close()
 
     def _copy(self, upload: DriveUpload, source: Path, target: str) -> None:
         errors: deque[str] = deque(maxlen=5)

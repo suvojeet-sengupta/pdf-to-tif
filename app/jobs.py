@@ -453,6 +453,16 @@ class JobManager:
             )
             work.extend((spec, index, name) for index in range(count))
 
+        if len(work) == 1 and not job.failed_pages:
+            # One page needs no archive; the TIFF itself is the download.
+            tif_path = job.dir / f"{stem}.tif"
+            for page_file, written in self._render_stream(job, work):
+                page_file.replace(tif_path)
+                job.bump_page(written)
+            self._require_pages(job)
+            shutil.rmtree(out_dir, ignore_errors=True)
+            return tif_path
+
         mode = zipfile.ZIP_DEFLATED if job.zip_compress else zipfile.ZIP_STORED
         # Stored is the default: the TIFFs are already compressed, so skipping
         # deflate makes packaging effectively free.
@@ -475,14 +485,18 @@ class JobManager:
             if job.failed_pages:
                 archive.writestr("FAILED_PAGES.txt", "\n".join(job.failed_pages) + "\n")
 
+        self._require_pages(job)
+        job.update(stage="packaging")
+        shutil.rmtree(out_dir, ignore_errors=True)
+        return zip_path
+
+    @staticmethod
+    def _require_pages(job: Job) -> None:
         if job.done_pages == 0:
             raise RuntimeError(
                 "No page could be converted. Try a lower DPI or grayscale output."
                 + (f" First problem: {job.failed_pages[0]}" if job.failed_pages else "")
             )
-        job.update(stage="packaging")
-        shutil.rmtree(out_dir, ignore_errors=True)
-        return zip_path
 
     def _render_stream(self, job: Job, work: list[tuple[RenderSpec, int, str]]):
         """Yield (TIFF path, bytes) per page, keeping only a few pages in flight.

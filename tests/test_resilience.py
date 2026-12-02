@@ -153,6 +153,19 @@ def main():
     assert not any(".." in n or n.startswith("/") for n in names)
     print("ok: subfolders kept in the ZIP, unsafe paths neutralised")
 
+    job = manager.create("one page.pdf", 72, "color", "lzw", False)
+    make_pdf(job.pdf_path, 1)
+    manager._run(job)
+    assert job.stage == "done" and job.zip_name == "one_page.tif", job.snapshot()
+    assert (job.dir / job.zip_name).read_bytes()[:2] in (b"II", b"MM")
+    assert job.zip_size == (job.dir / job.zip_name).stat().st_size
+    from app.drive import uploader, DriveUpload
+    drive_root = job.dir / "drive"
+    upload = DriveUpload(id="t", folder="f", job_ids=[job.id], names=[job.original_name])
+    uploader._unpack(upload, [job], drive_root)
+    assert [p.name for p in drive_root.iterdir()] == ["one_page.tif"] and upload.files_total == 1
+    print("ok: single page is a bare TIFF, not a ZIP")
+
     running = manager.create("long.pdf", 72, "color", "lzw", False)
     running.created_at -= 10 * 86400
     running.update(stage="rendering")

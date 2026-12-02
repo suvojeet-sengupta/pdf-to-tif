@@ -25,6 +25,7 @@ you land straight back on the running progress view.
   chunk fails only that chunk is retried (with exponential backoff), and reloading the
   page resumes from the server's last confirmed byte instead of starting over
 - One TIFF per PDF page, named `<document>_page_001.tif`, `…_002.tif`, …
+- A one-page PDF comes back as `<document>.tif` itself, with no ZIP
 - Live progress over Server-Sent Events: page mosaic, %, pages/sec, ETA, activity log
 - **Server-side jobs** — reload the page or open it on your phone and the running conversion is still there
 - **Library** of everything still on the server, with re-download and one-click delete
@@ -232,7 +233,7 @@ the server's confirmed byte offset instead of starting over.
 | `GET` | `/api/events/{job_id}` | SSE stream of progress snapshots |
 | `GET` | `/api/status/{job_id}` | One-shot progress snapshot (polling fallback) |
 | `POST` | `/api/cancel/{job_id}` | Cancel a running job |
-| `GET` | `/api/download/{job_id}` | Download the finished ZIP |
+| `GET` | `/api/download/{job_id}` | Download the finished ZIP, or the TIFF itself for a single page |
 
 ### Other
 

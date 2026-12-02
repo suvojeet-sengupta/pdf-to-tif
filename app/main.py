@@ -457,7 +457,7 @@ async def download(job_id: str) -> FileResponse:
 
     return FileResponse(
         zip_path,
-        media_type="application/zip",
+        media_type="image/tiff" if zip_path.suffix == ".tif" else "application/zip",
         filename=job.zip_name,
         headers={"Cache-Control": "no-store"},
         background=cleanup,
