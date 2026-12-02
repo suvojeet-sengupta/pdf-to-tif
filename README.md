@@ -157,6 +157,7 @@ All settings are environment variables — set them in `docker-compose.yml`.
 | --- | --- | --- |
 | `APP_PASSWORD` | — | **Required.** Shared password for the web UI |
 | `ALLOW_NO_PASSWORD` | `false` | Start with no password (only behind Access / VPN) |
+| `API_KEY` | — | Lets another service call the API with `Authorization: Bearer <key>`; unset = off |
 | `SESSION_SECRET` | random | Signs session cookies; set it so logins survive restarts |
 | `SESSION_TTL_HOURS` | `336` | How long a login stays valid |
 | `COOKIE_SECURE` | `true` | Set `false` only if you browse over plain `http://` |
@@ -200,7 +201,7 @@ All settings are environment variables — set them in `docker-compose.yml`.
 ## API
 
 Every endpoint below except `/api/config`, `/api/login` and `/healthz` requires
-the session cookie.
+the session cookie, or `Authorization: Bearer <API_KEY>` when `API_KEY` is set.
 
 ### Single-request upload (legacy)
 

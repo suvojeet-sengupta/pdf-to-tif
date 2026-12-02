@@ -52,6 +52,16 @@ def password_matches(candidate: str) -> bool:
     return hmac.compare_digest(candidate or "", config.APP_PASSWORD)
 
 
+def api_key_valid(header: str | None) -> bool:
+    if not config.API_KEY or not header:
+        return False
+    scheme, _, key = header.partition(" ")
+    # Bytes, because compare_digest rejects non-ASCII strings.
+    return scheme.lower() == "bearer" and hmac.compare_digest(
+        key.strip().encode(), config.API_KEY.encode()
+    )
+
+
 class LoginLimiter:
     """Per-client attempt counter, so the password cannot be brute forced."""
 
@@ -93,7 +103,9 @@ def client_key(request: Request) -> str:
 def is_authenticated(request: Request) -> bool:
     if not config.AUTH_ENABLED:
         return True
-    return token_valid(request.cookies.get(config.SESSION_COOKIE))
+    return api_key_valid(request.headers.get("authorization")) or token_valid(
+        request.cookies.get(config.SESSION_COOKIE)
+    )
 
 
 async def require_session(request: Request) -> None:

@@ -70,6 +70,10 @@ APP_PASSWORD = os.environ.get("APP_PASSWORD", "").strip()
 ALLOW_NO_PASSWORD = _bool("ALLOW_NO_PASSWORD", False)
 AUTH_ENABLED = bool(APP_PASSWORD)
 
+# Other services call the API with `Authorization: Bearer <API_KEY>` instead of
+# a session cookie. Unset turns this off.
+API_KEY = os.environ.get("API_KEY", "").strip()
+
 # Signs the session cookie. Set it so sessions survive a container restart;
 # a generated one logs everybody out on every restart.
 SESSION_SECRET = os.environ.get("SESSION_SECRET", "").strip() or secrets.token_hex(32)
