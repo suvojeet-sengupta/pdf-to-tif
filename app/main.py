@@ -10,6 +10,7 @@ import shutil
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, Response, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.background import BackgroundTask
@@ -590,5 +591,15 @@ async def no_store_app_shell(request: Request, call_next):
 def _truthy(value: str) -> bool:
     return str(value).strip().lower() in ("1", "true", "yes", "on")
 
+
+# Added last, so it wraps every response, errors included. No credentials: other
+# origins use the API key, never a visitor's session cookie.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=config.CORS_ORIGINS,
+    allow_methods=["GET", "POST", "PATCH", "DELETE"],
+    allow_headers=["Authorization", "Content-Type", "X-Offset"],
+    expose_headers=["Content-Disposition"],
+)
 
 app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")

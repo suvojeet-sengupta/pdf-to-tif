@@ -74,6 +74,15 @@ AUTH_ENABLED = bool(APP_PASSWORD)
 # a session cookie. Unset turns this off.
 API_KEY = os.environ.get("API_KEY", "").strip()
 
+# Browser pages on these origins may call the API with the key.
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get(
+        "CORS_ORIGINS", "https://gogig.in,https://www.gogig.in"
+    ).split(",")
+    if origin.strip()
+]
+
 # Signs the session cookie. Set it so sessions survive a container restart;
 # a generated one logs everybody out on every restart.
 SESSION_SECRET = os.environ.get("SESSION_SECRET", "").strip() or secrets.token_hex(32)
